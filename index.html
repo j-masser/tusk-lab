@@ -199,6 +199,23 @@ svg.chart .lab-t { fill: var(--accent); font-weight: 600; font-size: 13px; }
 .summary { font-size: 0.98rem; max-width: 70ch; }
 .footer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
+/* Resume from another day */
+.resume { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.resume summary { cursor: pointer; padding: 14px 20px; font-weight: 700; color: var(--accent); list-style-position: inside; }
+.resume summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 14px; }
+.resume-body { padding: 0 20px 20px; display: grid; gap: 14px; }
+.resume-body p { max-width: 70ch; }
+.resume-pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-weight: 700; }
+.resume-pick select { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+table.resume-table { min-width: 0; width: auto; }
+table.resume-table th, table.resume-table td { padding: 8px 10px; }
+.resume-preview { font-size: 0.95rem; }
+.resume-msgs { margin: 0; padding-left: 20px; font-size: 0.92rem; display: grid; gap: 4px; }
+.resume-msgs .err { color: var(--danger); }
+.resume-msgs .warn { color: var(--muted); }
+.resume-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.resume-actions small { color: var(--muted); }
+
 @media (prefers-reduced-motion: reduce) {
   .bag.shake, .coin.spin, .pair.new { animation: none; }
 }
@@ -219,6 +236,28 @@ svg.chart .lab-t { fill: var(--accent); font-weight: 600; font-size: 13px; }
     </div>
     <div class="stepper" id="stepper" aria-label="Generation"></div>
   </header>
+
+  <details class="resume" id="resume">
+    <summary>Continuing from another day? Enter your earlier data</summary>
+    <div class="resume-body">
+      <p>Copy the counts from your data table for each generation you already finished. The bag will be refilled with the alleles of the elephants that survived your last generation, and you will pick up at the next one.</p>
+      <label class="resume-pick" for="resumeN">Generations already finished
+        <select id="resumeN"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select>
+      </label>
+      <div class="table-scroll" style="width:fit-content;max-width:100%">
+        <table class="resume-table">
+          <thead><tr><th scope="col" style="text-align:left">Generation</th><th scope="col">Number of TT individuals</th><th scope="col">Number of Tt individuals</th><th scope="col">Number of tt individuals</th><th scope="col">tt poached</th></tr></thead>
+          <tbody id="resumeBody"></tbody>
+        </table>
+      </div>
+      <p class="resume-preview" id="resumePreview"></p>
+      <ul class="resume-msgs" id="resumeMsgs"></ul>
+      <div class="resume-actions">
+        <button type="button" id="resumeGo">Load my data</button>
+        <small>This replaces the simulation that is open now.</small>
+      </div>
+    </div>
+  </details>
 
   <section class="bench">
     <div class="panel" aria-live="polite">
@@ -606,7 +645,103 @@ svg.chart .lab-t { fill: var(--accent); font-weight: 600; font-size: 13px; }
   }
 
   $('reset').addEventListener('click', init);
-  init();
+
+  /* ---------- continue from a previous day ---------- */
+  const RK = ['TT', 'Tt', 'tt', 'poached'];
+  const RL = { TT: 'TT', Tt: 'Tt', tt: 'tt', poached: 'tt poached' };
+  const R = {};
+  function renderResume() {
+    const n = +$('resumeN').value;
+    let h = '';
+    for (let g = 1; g <= n; g++) {
+      h += '<tr><th scope="row">Generation ' + g + '</th>';
+      RK.forEach((k) => {
+        const id = 'rs-' + g + '-' + k;
+        h += '<td><input id="' + id + '" inputmode="numeric" autocomplete="off" aria-label="Generation ' + g + ' ' + RL[k] + '" value="' + (R[id] ?? '') + '"></td>';
+      });
+      h += '</tr>';
+    }
+    $('resumeBody').innerHTML = h;
+    $('resumeBody').querySelectorAll('input').forEach((inp) => inp.addEventListener('input', () => { R[inp.id] = inp.value; checkResume(); }));
+    checkResume();
+  }
+  function readResume() {
+    const n = +$('resumeN').value;
+    const rows = [], errs = [], warns = [];
+    let expT = 10, expt = 90;
+    for (let g = 1; g <= n; g++) {
+      const r = {};
+      let ok = true;
+      RK.forEach((k) => {
+        const raw = String(R['rs-' + g + '-' + k] ?? '').trim();
+        if (!/^\d+$/.test(raw)) { ok = false; if (raw !== '') errs.push('Generation ' + g + ': enter a whole number for ' + RL[k] + '.'); }
+        r[k] = parseInt(raw, 10);
+      });
+      if (!ok) { rows.push(null); expT = expt = null; continue; }
+      if (r.poached > r.tt) errs.push('Generation ' + g + ': tt poached cannot be more than the number of tt individuals.');
+      const inT = 2 * r.TT + r.Tt, int_ = r.Tt + 2 * r.tt;
+      if (inT + int_ === 0) errs.push('Generation ' + g + ': enter at least one elephant.');
+      if (expT !== null && (inT !== expT || int_ !== expt)) {
+        warns.push('Generation ' + g + ': these elephants use ' + inT + ' T and ' + int_ + ' t alleles, but the bag should have held ' + expT + ' T and ' + expt + ' t. Double-check your counts.');
+      }
+      r.T = inT; r.t = r.Tt + 2 * (r.tt - r.poached);
+      expT = r.T; expt = r.t;
+      rows.push(r);
+    }
+    const complete = rows.every((r) => r);
+    const last = rows[rows.length - 1];
+    if (complete && last && last.T + last.t < 2) errs.push('No elephants survived generation ' + n + ', so there is nothing left to mate.');
+    return { n, rows, errs, warns, complete, last };
+  }
+  function checkResume() {
+    const d = readResume();
+    const msgs = d.errs.map((e) => '<li class="err">' + e + '</li>').concat(d.warns.map((w) => '<li class="warn">' + w + '</li>'));
+    $('resumeMsgs').innerHTML = msgs.join('');
+    $('resumeMsgs').hidden = !msgs.length;
+    const ready = d.complete && !d.errs.length;
+    $('resumeGo').disabled = !ready;
+    $('resumeGo').textContent = 'Load my data and start Generation ' + (d.n + 1);
+    $('resumePreview').innerHTML = ready
+      ? 'Generation ' + (d.n + 1) + ' will start with <b>' + (d.last.T + d.last.t) + ' beans</b> in the bag: <b>' + d.last.T + '</b> black (T) and <b>' + d.last.t + '</b> white (t).'
+      : 'Fill in every box to see what goes back in the bag.';
+  }
+  $('resumeN').addEventListener('change', renderResume);
+  $('resumeGo').addEventListener('click', () => {
+    const d = readResume();
+    if (!d.complete || d.errs.length) return;
+    init();
+    d.rows.forEach((r, i) => {
+      const row = S.rows[i];
+      row.TT = r.TT; row.Tt = r.Tt; row.tt = r.tt; row.poached = r.poached;
+      row.T = r.T; row.t = r.t; row.total = r.T + r.t;
+      row.fT = row.total ? r2(row.T / row.total) : 0;
+      row.ft = row.total ? r2(row.t / row.total) : 0;
+    });
+    S.gen = d.n + 1;
+    S.bag = Array(d.last.T).fill('T').concat(Array(d.last.t).fill('t'));
+    $('resume').open = false;
+    render();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  renderResume();
+
+  /* ---------- save progress on this device ---------- */
+  const SAVE_KEY = 'tusklessElephantLab.v1';
+  const baseRender = render;
+  render = function () {
+    baseRender();
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(Object.assign({}, S, { busy: false }))); } catch (e) {}
+  };
+  function restore() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SAVE_KEY));
+      if (!saved || !Array.isArray(saved.bag) || !Array.isArray(saved.rows) || saved.rows.length !== GENS || !saved.dishes) return false;
+      S = saved; S.busy = false; S.newPairId = null;
+      render();
+      return true;
+    } catch (e) { return false; }
+  }
+  if (!restore()) init();
 })();
 </script>
 </body>
