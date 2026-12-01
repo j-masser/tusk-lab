@@ -241,13 +241,13 @@ table.resume-table th, table.resume-table td { padding: 8px 10px; }
   <details class="resume" id="resume">
     <summary>Continuing from another day? Enter your earlier data</summary>
     <div class="resume-body">
-      <p>Copy the counts from your data table for each generation you already finished. The bag will be refilled with the alleles of the elephants that survived your last generation, and you will pick up at the next one.</p>
+      <p>Copy these five columns from your data table for each generation you already finished. The T and t allele counts are for the elephants that <b>survived</b>. Those alleles go back in the bag, and you pick up at the next generation.</p>
       <label class="resume-pick" for="resumeN">Generations already finished
         <select id="resumeN"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select>
       </label>
       <div class="table-scroll" style="width:fit-content;max-width:100%">
         <table class="resume-table">
-          <thead><tr><th scope="col" style="text-align:left">Generation</th><th scope="col">Number of TT individuals</th><th scope="col">Number of Tt individuals</th><th scope="col">Number of tt individuals</th><th scope="col">tt poached</th></tr></thead>
+          <thead><tr><th scope="col" style="text-align:left">Generation</th><th scope="col">Number of TT individuals</th><th scope="col">Number of Tt individuals</th><th scope="col">Number of tt individuals</th><th scope="col">Number of T alleles</th><th scope="col">Number of t alleles</th></tr></thead>
           <tbody id="resumeBody"></tbody>
         </table>
       </div>
@@ -556,7 +556,7 @@ table.resume-table th, table.resume-table td { padding: 8px 10px; }
       ['TT', 'Tt', 'tt'].forEach((k, j) => {
         h += '<td' + (j === 0 ? ' class="group"' : '') + '>' + (counts && started ? row[k] : '<span class="pending">—</span>') + '</td>';
       });
-      h += '<td>' + (reached || (g === S.gen && S.phase === 'poach') ? row.poached : '<span class="pending">—</span>') + '</td>';
+      h += '<td>' + (reached || (g === S.gen && S.phase === 'poach') ? (row.poached ?? '—') : '<span class="pending">—</span>') + '</td>';
       CALC.forEach((k, j) => {
         const grp = j === 0 || j === 3 ? ' class="group"' : '';
         if (!calcReady) { h += '<td' + grp + '><span class="pending">—</span></td>'; return; }
@@ -648,8 +648,8 @@ table.resume-table th, table.resume-table td { padding: 8px 10px; }
   $('reset').addEventListener('click', init);
 
   /* ---------- continue from a previous day ---------- */
-  const RK = ['TT', 'Tt', 'tt', 'poached'];
-  const RL = { TT: 'TT', Tt: 'Tt', tt: 'tt', poached: 'tt poached' };
+  const RK = ['TT', 'Tt', 'tt', 'T', 't'];
+  const RL = { TT: 'number of TT individuals', Tt: 'number of Tt individuals', tt: 'number of tt individuals', T: 'number of T alleles', t: 'number of t alleles' };
   const R = {};
   function renderResume() {
     const n = +$('resumeN').value;
@@ -679,13 +679,19 @@ table.resume-table th, table.resume-table td { padding: 8px 10px; }
         r[k] = parseInt(raw, 10);
       });
       if (!ok) { rows.push(null); expT = expt = null; continue; }
-      if (r.poached > r.tt) errs.push('Generation ' + g + ': tt poached cannot be more than the number of tt individuals.');
       const inT = 2 * r.TT + r.Tt, int_ = r.Tt + 2 * r.tt;
       if (inT + int_ === 0) errs.push('Generation ' + g + ': enter at least one elephant.');
       if (expT !== null && (inT !== expT || int_ !== expt)) {
         warns.push('Generation ' + g + ': these elephants use ' + inT + ' T and ' + int_ + ' t alleles, but the bag should have held ' + expT + ' T and ' + expt + ' t. Double-check your counts.');
       }
-      r.T = inT; r.t = r.Tt + 2 * (r.tt - r.poached);
+      if (r.T !== inT) warns.push('Generation ' + g + ': no tuskless elephants are poached, so the T alleles should be 2 × TT + Tt = ' + inT + '. You entered ' + r.T + '.');
+      const lost = int_ - r.t;
+      if (lost < 0 || lost % 2 !== 0 || lost / 2 > r.tt) {
+        warns.push('Generation ' + g + ': each poached tt elephant removes 2 t alleles, so the surviving t alleles should be ' + int_ + ', ' + (int_ - 2) + ', ' + (int_ - 4) + ' … down to ' + r.Tt + '. You entered ' + r.t + '.');
+        r.poached = null;
+      } else {
+        r.poached = lost / 2;
+      }
       expT = r.T; expt = r.t;
       rows.push(r);
     }
@@ -715,6 +721,7 @@ table.resume-table th, table.resume-table td { padding: 8px 10px; }
       const row = S.rows[i];
       row.TT = r.TT; row.Tt = r.Tt; row.tt = r.tt; row.poached = r.poached;
       row.T = r.T; row.t = r.t; row.total = r.T + r.t;
+      row.loaded = true;
       row.fT = row.total ? r2(row.T / row.total) : 0;
       row.ft = row.total ? r2(row.t / row.total) : 0;
     });
