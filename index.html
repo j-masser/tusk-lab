@@ -722,6 +722,7 @@ table.resume-table th, table.resume-table td { padding: 8px 10px; }
       row.TT = r.TT; row.Tt = r.Tt; row.tt = r.tt; row.poached = r.poached;
       row.T = r.T; row.t = r.t; row.total = r.T + r.t;
       row.loaded = true;
+      row.inputs = { T: String(r.T), t: String(r.t) };
       row.fT = row.total ? r2(row.T / row.total) : 0;
       row.ft = row.total ? r2(row.t / row.total) : 0;
     });
